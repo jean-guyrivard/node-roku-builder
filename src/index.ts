@@ -316,7 +316,7 @@ async function buildBrand(requestedBrand: string, configData: any, options: Opti
  * @param brandConfigs
  * @returns finalized config for the given brand
  */
-function processBrand(currentBrandName: string, brandConfigs: Dictionary<any>): FinalConfig {
+function processBrand(currentBrandName: string, brandConfigs: Dictionary<any>): FinalConfig | undefined {
   let currentBrand = brandConfigs?.[currentBrandName];
   if (!currentBrand) {
     logger.error(`No Brand "${currentBrandName}"`);
@@ -331,7 +331,7 @@ function processBrand(currentBrandName: string, brandConfigs: Dictionary<any>): 
       if (currentBrand["!variables"]) {
         resolvedBrand = replaceVariables(parentBrand, currentBrand["!variables"])
       }
-      const parentConfig: Dictionary<any> = processBrand(resolvedBrand, brandConfigs);
+      const parentConfig: FinalConfig | undefined = processBrand(resolvedBrand, brandConfigs);
       currentConfig = mergician({ appendArrays: true })(currentConfig, parentConfig)
     })
   }
@@ -405,7 +405,7 @@ function processBrand(currentBrandName: string, brandConfigs: Dictionary<any>): 
     if (!currentConfig["!config"]) {
       currentConfig["!config"] = {}
     }
-    currentConfig["!config"] = mergician({ appendArrays: true })(currentConfig["!config"], currentBrand["!config"])
+    currentConfig["!config"] = mergician({ appendArrays: false })(currentConfig["!config"], currentBrand["!config"])
   }
 
   logger.log(`Process Brand "${currentBrandName}" completed`);
@@ -422,7 +422,7 @@ function processBrand(currentBrandName: string, brandConfigs: Dictionary<any>): 
 function getReplacements(finalConfig: FinalConfig, options: Options) {
   let replacements = finalConfig["replacements"];
 
-  if (finalConfig["replacements_files"]) {
+  if (finalConfig["replacements_files"] && replacements) {
     finalConfig["replacements_files"].forEach((replacementFile: string) => {
       const filepath = path.join(options.source, replacementFile);
       if (fs.existsSync(filepath)) {
@@ -466,23 +466,25 @@ function writeAnimations(finalConfig: FinalConfig, options: Options) {
 function writeManifest(finalConfig: FinalConfig, options: Options) {
   let manifest: string = ""
 
-  Object.entries(finalConfig["manifest"]).forEach(([key, value]) => {
-    let typeValue: any = value;
+  if (finalConfig) {
+    Object.entries(finalConfig["manifest"]).forEach(([key, value]) => {
+      let typeValue: any = value;
 
-    if (typeof typeValue === "object") {
-      let valueConcat: string[] = [];
+      if (typeof typeValue === "object") {
+        let valueConcat: string[] = [];
 
-      Object.entries(typeValue).forEach(([key, value]) => {
-        valueConcat.push(key + "=" + value)
-      })
-      manifest += key + "=" + valueConcat.join(";") + "\n";
-    } else {
-      manifest += key + "=" + typeValue.toString() + "\n"
-    }
-  })
-  manifest += "\n"
-  fs.writeFileSync(path.join(options.target, "manifest"), manifest)
-  logger.debug('Manifest written')
+        Object.entries(typeValue).forEach(([key, value]) => {
+          valueConcat.push(key + "=" + value)
+        })
+        manifest += key + "=" + valueConcat.join(";") + "\n";
+      } else {
+        manifest += key + "=" + typeValue.toString() + "\n"
+      }
+    })
+    manifest += "\n"
+    fs.writeFileSync(path.join(options.target, "manifest"), manifest)
+    logger.debug('Manifest written')
+  }
 }
 
 /**
@@ -578,7 +580,7 @@ async function processFile(sourceFile: RokuBuilderFileInfo, finalConfig: FinalCo
         fs.mkdirSync(targetFileInfo.dir, { recursive: true });
 
         const gmPromise = new Promise((resolve, reject) => {
-          const gmError = im(sourceFile.absoluteFilePath).write(path.join(targetFileInfo.dir, targetFileInfo.name + ".webp"), (err: String) => {
+          const gmError = im(sourceFile.absoluteFilePath).write(path.join(targetFileInfo.dir, targetFileInfo.name + ".webp"), (err: Error | null) => {
             if (err) {
               reject(err)
               logger.error(gmError);
@@ -636,7 +638,7 @@ async function processSprite(sourceFile: RokuBuilderFileInfo, targetFileInfo: pa
         image.decodeAndBlitFrameRGBA(frameNum, imageData)
 
         const gmPromise = new Promise((resolve, reject) => {
-          const test = im(sourceFile.absoluteFilePath + "[" + frameNum + "]").toBuffer('png', (err: String, buffer: Buffer) => {
+          const test = im(sourceFile.absoluteFilePath + "[" + frameNum + "]").toBuffer('png', (err: Error | null, buffer: Buffer) => {
             if (err) {
               reject(err)
               console.log(err.toString())

@@ -33,19 +33,19 @@ export class Logger {
     this.logLevel = getLogLevelNumeric(logLevelName);
   }
 
-  log(...params) {
+  log(...params: any[]) {
     if (this.logLevel >= LogLevelNumber.log) {
       console.log(RokuBuilderLogPrefix, ...params);
     }
   }
 
-  debug(...params) {
+  debug(...params: any[]) {
     if (this.logLevel >= LogLevelNumber.debug) {
       console.debug(RokuBuilderLogPrefix, ...params);
     }
   }
 
-  error(...params) {
+  error(...params: any[]) {
     if (this.logLevel >= LogLevelNumber.error) {
       console.error(RokuBuilderLogPrefix, ...params);
     }
