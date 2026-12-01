@@ -30,6 +30,8 @@ export interface Options {
   logLevel?: LogLevel
   /** Match channel_config_sections against configs/ subfolders case-insensitively (default false). */
   caseInsensitiveConfigSections?: boolean
+  /** How config layers merge arrays: "append" (default) concatenates them, "replace" lets the later layer's array win. */
+  configArrayMerge?: "append" | "replace"
 }
 
 export interface FinalConfig {
@@ -304,7 +306,7 @@ async function buildBrand(requestedBrand: string, configData: any, options: Opti
     logger.error('Unable to load brand configs');
     return;
   }
-  let finalConfig = processBrand(requestedBrand, brandConfigs);
+  let finalConfig = processBrand(requestedBrand, brandConfigs, options);
   await finalizeBuild(finalConfig, options);
   logger.log("Build complete");
 }
@@ -316,7 +318,7 @@ async function buildBrand(requestedBrand: string, configData: any, options: Opti
  * @param brandConfigs
  * @returns finalized config for the given brand
  */
-function processBrand(currentBrandName: string, brandConfigs: Dictionary<any>): FinalConfig | undefined {
+function processBrand(currentBrandName: string, brandConfigs: Dictionary<any>, options?: Options): FinalConfig | undefined {
   let currentBrand = brandConfigs?.[currentBrandName];
   if (!currentBrand) {
     logger.error(`No Brand "${currentBrandName}"`);
@@ -331,8 +333,13 @@ function processBrand(currentBrandName: string, brandConfigs: Dictionary<any>): 
       if (currentBrand["!variables"]) {
         resolvedBrand = replaceVariables(parentBrand, currentBrand["!variables"])
       }
-      const parentConfig: FinalConfig | undefined = processBrand(resolvedBrand, brandConfigs);
-      currentConfig = mergician({ appendArrays: true })(currentConfig, parentConfig)
+      const parentConfig: FinalConfig | undefined = processBrand(resolvedBrand, brandConfigs, options);
+      const mergedConfig = mergician({ appendArrays: true })(currentConfig, parentConfig)
+      // !files/!globs etc. still concatenate across parents - only !config follows configArrayMerge
+      if (parentConfig?.["!config"]) {
+        mergedConfig["!config"] = configMerge(options)(currentConfig["!config"] ?? {}, parentConfig["!config"])
+      }
+      currentConfig = mergedConfig
     })
   }
 
@@ -505,8 +512,8 @@ function writeConfig(finalConfig: FinalConfig, options: Options) {
         if (region == "core")
           return;
         let createdConfig: Dictionary<any> = {}
-        createdConfig = mergician({ appendArrays: true })(createdConfig, createConfig(coreConfig, resolution))
-        createdConfig = mergician({ appendArrays: true })(createdConfig, createConfig(<Dictionary<any>>regionValue, resolution))
+        createdConfig = configMerge(options)(createdConfig, createConfig(coreConfig, resolution))
+        createdConfig = configMerge(options)(createdConfig, createConfig(<Dictionary<any>>regionValue, resolution))
 
         const filePath = path.join(options.target, "region", region)
 
@@ -525,8 +532,8 @@ function writeConfig(finalConfig: FinalConfig, options: Options) {
 
     Object.entries(finalConfig["!config"]).forEach(([region, regionValue]) => {
       let createdConfig: Dictionary<any> = {}
-      createdConfig = mergician({ appendArrays: true })(createdConfig, createConfig(coreConfig, "fhd"))
-      createdConfig = mergician({ appendArrays: true })(createdConfig, createConfig(<Dictionary<any>>regionValue, "fhd"))
+      createdConfig = configMerge(options)(createdConfig, createConfig(coreConfig, "fhd"))
+      createdConfig = configMerge(options)(createdConfig, createConfig(<Dictionary<any>>regionValue, "fhd"))
 
       const filePath = path.join(options.target, "region", region)
 
@@ -706,12 +713,17 @@ function parseConfig(brand: string, options: Options): Dictionary<any> {
         }
 
         const componentConfig = JSON5.parse(fs.readFileSync(regionConfigPath).toString());
-        config[region]["components"][basePathParts] = mergician({ appendArrays: true })(config[region]["components"][basePathParts], componentConfig)
+        config[region]["components"][basePathParts] = configMerge(options)(config[region]["components"][basePathParts], componentConfig)
       })
     }
   })
 
   return config
+}
+
+/** Merger for config layers: arrays append unless options.configArrayMerge is "replace". */
+function configMerge(options?: Options) {
+  return mergician({ appendArrays: options?.configArrayMerge !== "replace" })
 }
 
 function createConfig(config: Dictionary<any>, resolution: string): Dictionary<any> {
