@@ -306,7 +306,7 @@ async function buildBrand(requestedBrand: string, configData: any, options: Opti
     logger.error('Unable to load brand configs');
     return;
   }
-  let finalConfig = processBrand(requestedBrand, brandConfigs);
+  let finalConfig = processBrand(requestedBrand, brandConfigs, options);
   await finalizeBuild(finalConfig, options);
   logger.log("Build complete");
 }
